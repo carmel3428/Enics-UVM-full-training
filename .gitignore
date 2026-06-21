@@ -1,5 +1,6 @@
 # ── Runspace: ignore everything except the .gitkeep sentinel ────────────────
 runspace/*
+runspace2/*
 !runspace/.gitkeep
 
 .vscode/*

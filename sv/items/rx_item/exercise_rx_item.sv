@@ -37,6 +37,11 @@ class rx_item extends uvm_object;
     bit       [rx_verification_pack::CONTROL_CRC_DATA_WIDTH - 1 : 0]    control_crc = '{default : 0}; 
     rand byte                                                           data [$]    = {};             // Randomized stimulus field
     rand bit  [rx_verification_pack::PARITY_DATA_WIDTH      - 1 : 0]    parity      = '{default : 0}; // Randomized stimulus field
+    rand bit                                                            fixableLength; // Length is one bit off
+    rand bit                                                            fixableControl;
+    rand bit                                                            wrongParity;
+    rand bit                                                            wrongLength; //Length cannot be fixed
+    rand bit                                                            junk;
 
     /*-------------------------------------------------------------------------------
     -- UVM Macros.
@@ -48,6 +53,11 @@ class rx_item extends uvm_object;
         `uvm_field_sarray_int (control_crc, UVM_DEFAULT | UVM_NOPACK)
         `uvm_field_queue_int  (data,        UVM_DEFAULT | UVM_NOPACK)
         `uvm_field_sarray_int (parity,      UVM_DEFAULT | UVM_NOPACK)
+        `uvm_field_int (fixableLength, UVM_DEFAULT | UVM_NOPACK)
+        `uvm_field_int  (fixableControl,        UVM_DEFAULT | UVM_NOPACK)
+        `uvm_field_int (wrongLength,      UVM_DEFAULT | UVM_NOPACK)
+        `uvm_field_int  (wrongParity,        UVM_DEFAULT | UVM_NOPACK)
+        `uvm_field_int  (junk,        UVM_DEFAULT | UVM_NOPACK)
     `uvm_object_utils_end 
 
     /*------------------------------------------------------------------------------
@@ -111,6 +121,10 @@ class rx_item extends uvm_object;
     function void post_randomize();
         int unsigned p_width = rx_verification_pack::PARITY_DATA_WIDTH;
         int unsigned data_size;
+        int unsigned flipIndex;
+        int unsigned flipCount;
+        int unsigned flipped_indices[$];
+        integer i;
 
         // Calculate CRC for length
         this.length_crc = calculate_crc16_len(this.length);
@@ -121,6 +135,19 @@ class rx_item extends uvm_object;
         // Calculate Data payload size (total length minus control+crc bytes)
         data_size = this.length - ((rx_verification_pack::CONTROL_DATA_WIDTH + rx_verification_pack::CONTROL_CRC_DATA_WIDTH) / 8);
         this.data.delete();
+
+        // Junk mode: replace entire packet with random bytes of same total wire length
+        if (this.junk) begin
+            int unsigned total_bytes = (rx_verification_pack::LENGTH_DATA_WIDTH
+                                      + rx_verification_pack::LENGTH_CRC_DATA_WIDTH
+                                      + rx_verification_pack::CONTROL_DATA_WIDTH
+                                      + rx_verification_pack::CONTROL_CRC_DATA_WIDTH
+                                      + rx_verification_pack::PARITY_DATA_WIDTH) / 8
+                                      + data_size;
+            for (int i = 0; i < total_bytes; i++)
+                this.data.push_back($urandom);
+            return;
+        end
 
         // Generate random data bytes
         for (int i = 0; i < data_size; i++) begin
@@ -138,13 +165,59 @@ class rx_item extends uvm_object;
             end
             this.parity ^= chunk;
         end
+
+    // Error Injection
+
+    
+    if(this.fixableLength)begin
+        flipIndex = $urandom_range(0, rx_verification_pack::LENGTH_DATA_WIDTH - 1);
+        this.length[flipIndex] = ~this.length[flipIndex];
+    end
+    if(this.fixableControl)begin
+        flipIndex = $urandom_range(0, rx_verification_pack::CONTROL_DATA_WIDTH - 1);
+        this.control[flipIndex] = ~this.control[flipIndex];
+    end
+    if(this.wrongLength)begin
+        flipCount = $urandom_range(2, rx_verification_pack::LENGTH_DATA_WIDTH - 1);
+        flipped_indices.delete();
+        while(flipped_indices.size() < flipCount)begin
+            flipIndex = $urandom_range(0, rx_verification_pack::LENGTH_DATA_WIDTH - 1);
+            if(!(flipIndex inside {flipped_indices}))begin
+                this.length[flipIndex] = ~this.length[flipIndex];
+                flipped_indices.push_back(flipIndex);
+            end
+        end
+    end
+    if(this.wrongParity)begin
+        flipCount = $urandom_range(2, rx_verification_pack::PARITY_DATA_WIDTH - 1);
+        if(flipCount % 2 == 0)
+            flipCount++;
+        flipped_indices.delete();
+        while(flipped_indices.size() < flipCount)begin
+            flipIndex = $urandom_range(0, rx_verification_pack::PARITY_DATA_WIDTH - 1);
+            if(!(flipIndex inside {flipped_indices}))begin
+                this.parity[flipIndex] = ~this.parity[flipIndex];
+                flipped_indices.push_back(flipIndex);
+            end
+        end
+    end
+
+
     endfunction
+
+    
+
 
     /*-------------------------------------------------------------------------------
     -- Do Pack
     -- Serializes: length+CRC, control+CRC, data, parity. No errors injected.
     -------------------------------------------------------------------------------*/
     virtual function void do_pack(uvm_packer packer);
+        if(this.junk) begin
+            foreach(this.data[i])
+                packer.pack_field_int(this.data[i], 8);
+        end
+        else begin
         // Pack Length + Length CRC
         packer.pack_field_int({this.length, this.length_crc}, $bits(this.length) + $bits(this.length_crc));
         // Pack Control + Control CRC
@@ -155,6 +228,7 @@ class rx_item extends uvm_object;
         end
         // Pack Parity
         packer.pack_field_int(this.parity, $bits(this.parity));
+        end
     endfunction
 
     /*-------------------------------------------------------------------------------

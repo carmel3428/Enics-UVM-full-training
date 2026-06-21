@@ -29,7 +29,7 @@ MAIN_LOG    = f"{LOGDIR}/main.log"
 SUMMARY_LOG = f"{LOGDIR}/summary.log"
 
 # Absolute path to list.f – derived from this script's location so it always resolves correctly
-FILELIST = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../list.f"))
+FILELIST = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../list_exercise_C.f"))
 
 # Flags in the exact same order as run_regression.sh:
 #   xrun -uvm -f <list> +define+UVM_PACKER_MAX_BYTES=10000 -coverage all -covoverwrite
@@ -72,7 +72,7 @@ args = None  # filled in __main__
 def run_cmd(cmd):
     """Run a shell command and return combined stdout+stderr."""
     result = subprocess.run(cmd, shell=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
     return result.stdout
 
 

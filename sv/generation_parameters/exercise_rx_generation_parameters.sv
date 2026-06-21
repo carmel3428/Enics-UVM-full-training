@@ -33,8 +33,8 @@ class rx_generation_parameters extends uvm_object;
     --   RUN_RANDOM_TEST_P : Weight to run TEST_REGULAR (faster, fully randomized lengths).
     --   RUN_REAL_TEST_P   : Weight to run TEST_REAL (very long, simulates real-world traffic patterns).
     ------------------------------------------------------------------------------*/
-    int unsigned RUN_RANDOM_TEST_P = 100;
-    int unsigned RUN_REAL_TEST_P   = 0;
+    int unsigned RUN_RANDOM_TEST_P = 50;
+    int unsigned RUN_REAL_TEST_P   = 50;
 
     /*------------------------------------------------------------------------------
     -- Lock type probabilities
@@ -45,11 +45,11 @@ class rx_generation_parameters extends uvm_object;
     --   LOCK_SINGLE_BIT_ERR_TEST_P : Inject a single bit error during lock (currently 0/disabled).
     --   LOCK_MULTI_BIT_ERR_TEST_P  : Inject a multi-bit/length error during the lock sequence.
     ------------------------------------------------------------------------------*/
-    int unsigned LOCK_REGULAR_TEST_P          = 100;
-    int unsigned LOCK_ONE_PACKET_OUT_TEST_P   = 0;
-    int unsigned LOCK_PHASE_CHANGE_TEST_P     = 0;
+    int unsigned LOCK_REGULAR_TEST_P          = 1;
+    int unsigned LOCK_ONE_PACKET_OUT_TEST_P   = 1;
+    int unsigned LOCK_PHASE_CHANGE_TEST_P     = 1;
     int unsigned LOCK_SINGLE_BIT_ERR_TEST_P   = 0;// NOT RELEVANT FOR NOW BECAUSE DUT DO NOT SUPPORT THIS.
-    int unsigned LOCK_MULTI_BIT_ERR_TEST_P    = 0;
+    int unsigned LOCK_MULTI_BIT_ERR_TEST_P    = 1;
     
     /*------------------------------------------------------------------------------
     -- Valid probabilities for the agent
@@ -71,8 +71,8 @@ class rx_generation_parameters extends uvm_object;
     -- Controls the total number of packets sent in a TEST_REGULAR scenario.
     -- This test type is relatively fast (typically 1-2 minutes).
     ------------------------------------------------------------------------------*/
-    int unsigned MIN_MESSAGES_IN_REGULAR_TEST = 10;
-    int unsigned MAX_MESSAGES_IN_REGULAR_TEST = 10;
+    int unsigned MIN_MESSAGES_IN_REGULAR_TEST = 100;
+    int unsigned MAX_MESSAGES_IN_REGULAR_TEST = 1000;
 
     /*------------------------------------------------------------------------------
     -- Transaction limits for TEST_REAL
@@ -84,18 +84,18 @@ class rx_generation_parameters extends uvm_object;
     -- generate up to ~110,000 packets, which may take 30-40 minutes of simulation
     -- time to complete! Decrease these values to speed up TEST_REAL execution.
     ------------------------------------------------------------------------------*/
-    int unsigned MIN_TRANSACTIONS_IN_REAL_TEST = 0;
-    int unsigned MAX_TRANSACTIONS_IN_REAL_TEST = 0;
+    int unsigned MIN_TRANSACTIONS_IN_REAL_TEST = 10;
+    int unsigned MAX_TRANSACTIONS_IN_REAL_TEST = 100;
     
     /*------------------------------------------------------------------------------
     -- Number of packets in TEST_REAL (zero length vs optimal length).
     -- These parameters determine how many packets of each type are sent within
     -- a single "transaction" in TEST_REAL mode.
     ------------------------------------------------------------------------------*/
-    int unsigned MIN_ZERO_PACKETS_IN_REAL_TEST = 0;
-    int unsigned MAX_ZERO_PACKETS_IN_REAL_TEST = 0;
-    int unsigned MIN_OPTIMAL_PACKETS_IN_REAL_TEST = 0;
-    int unsigned MAX_OPTIMAL_PACKETS_IN_REAL_TEST = 0;
+    int unsigned MIN_ZERO_PACKETS_IN_REAL_TEST = 1;
+    int unsigned MAX_ZERO_PACKETS_IN_REAL_TEST = 1000;
+    int unsigned MIN_OPTIMAL_PACKETS_IN_REAL_TEST = 1;
+    int unsigned MAX_OPTIMAL_PACKETS_IN_REAL_TEST = 100;
 
     /*------------------------------------------------------------------------------
     -- Packet length limits
@@ -123,7 +123,7 @@ class rx_generation_parameters extends uvm_object;
     --   SEND_PHASE_JUNK : (default=1) Set to 0 to skip the junk/phase-creation
     --                     step entirely at the beginning of the test.
     ------------------------------------------------------------------------------*/
-    int unsigned SEND_PHASE_JUNK            = 0;
+    int unsigned SEND_PHASE_JUNK            = 1;
     int unsigned MIN_LENGTH_FOR_START_JUNK  = 0;
     int unsigned MAX_LENGTH_FOR_START_JUNK  = 100;
     
@@ -136,10 +136,10 @@ class rx_generation_parameters extends uvm_object;
     --   CONTROL_ERROR_P : % chance to inject a control CRC error.
     --   PARITY_ERROR_P  : % chance to inject a parity mismatch error at the end of the packet.
     ------------------------------------------------------------------------------*/
-    int unsigned CONTROL_ZERO_P  = 0;
-    int unsigned LENGTH_ERROR_P  = 0;
-    int unsigned CONTROL_ERROR_P = 0;
-    int unsigned PARITY_ERROR_P  = 0;
+    int unsigned CONTROL_ZERO_P  = 25;
+    int unsigned LENGTH_ERROR_P  = 20;
+    int unsigned CONTROL_ERROR_P = 20;
+    int unsigned PARITY_ERROR_P  = 50;
 
     /*------------------------------------------------------------------------------
     -- Data Generation Mode

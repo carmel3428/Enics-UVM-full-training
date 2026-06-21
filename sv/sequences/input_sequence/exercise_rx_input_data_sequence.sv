@@ -42,7 +42,9 @@ class rx_input_data_sequence extends uvm_sequence #(dv_sequence_item #(rx_verifi
     /*-------------------------------------------------------------------------------
     -- Members.
     -------------------------------------------------------------------------------*/
-    rand rx_item input_data; // Randomized stimulus field
+    rand rx_item input_data;   // Randomized stimulus field
+    static bit   remainder[$]; // Leftover bits carried across invocations for phase misalignment
+    rand bit     is_locked;    // Randomized stimulus field — gated by virtual sequence
 
     /*-------------------------------------------------------------------------------
     -- Constraints
@@ -57,6 +59,31 @@ class rx_input_data_sequence extends uvm_sequence #(dv_sequence_item #(rx_verifi
         input_data.control dist {
             0             := this.parameters.CONTROL_ZERO_P,
             [1:$]         := 100 - this.parameters.CONTROL_ZERO_P
+        };
+    }
+
+    constraint length_error_c { // UVM Randomization constraint block
+        if (is_locked) {
+            input_data.fixableLength dist {
+                0 := 100 - this.parameters.LENGTH_ERROR_P,
+                1 := this.parameters.LENGTH_ERROR_P
+            };
+        } else {
+            input_data.fixableLength == 0;
+        }
+    }
+
+    constraint control_error_c { // UVM Randomization constraint block
+        input_data.fixableControl dist {
+            0 := 100 - this.parameters.CONTROL_ERROR_P,
+            1 := this.parameters.CONTROL_ERROR_P
+        };
+    }
+
+    constraint parity_error_c { // UVM Randomization constraint block
+        input_data.wrongParity dist {
+            0 := 100 - this.parameters.PARITY_ERROR_P,
+            1 := this.parameters.PARITY_ERROR_P
         };
     }
 
@@ -97,29 +124,42 @@ class rx_input_data_sequence extends uvm_sequence #(dv_sequence_item #(rx_verifi
     /*-------------------------------------------------------------------------------
     -- Body
     -- Packs the item into a bit array and sends it as 8-bit chunks.
-    -- No remainder buffer needed (no junk/phase, packets are byte-aligned).
+    -- Remainder bits from a prior junk packet are prepended so the next clean
+    -- packet arrives at the DUT with a 1-7 bit phase offset.
     -------------------------------------------------------------------------------*/
     task body();
         bit bit_array[];
         bit bit_queue[$];
         bit [rx_verification_pack::INPUT_SEQUENCE_ITEM_WIDTH-1:0] chunk_data;
+        int offset;
 
         // 1. Pack the item into a bit array
         this.input_data.pack(bit_array);
 
-        // 2. Copy all bits into a queue
-        for(int i = 0; i < bit_array.size(); i++) begin
+        // 2. Prepend remainder from previous transaction (may be non-empty after junk)
+        foreach(remainder[i])
+            bit_queue.push_back(remainder[i]);
+        remainder.delete();
+
+        // 3. Append current packet bits
+        for(int i = 0; i < bit_array.size(); i++)
             bit_queue.push_back(bit_array[i]);
+
+        // 4. Send full chunks (8 bits at a time)
+        while (bit_queue.size() >= rx_verification_pack::INPUT_SEQUENCE_ITEM_WIDTH) begin
+            for (int i = rx_verification_pack::INPUT_SEQUENCE_ITEM_WIDTH-1; i >= 0; i--)
+                 chunk_data[i] = bit_queue.pop_front();
+            `uvm_do_on_with(this.req, this.p_sequencer, {data == chunk_data;})
         end
 
-        // 3. Send full chunks (8 bits at a time)
-        while (bit_queue.size() >= rx_verification_pack::INPUT_SEQUENCE_ITEM_WIDTH) begin
-            for (int i = rx_verification_pack::INPUT_SEQUENCE_ITEM_WIDTH-1; i >= 0; i--) begin
-                 chunk_data[i] = bit_queue.pop_front();
-            end
-            
-            // Send to sequencer
-            `uvm_do_on_with(this.req, this.p_sequencer, {data == chunk_data;}) 
+        // 5. Save any leftover bits for next transaction
+        remainder = bit_queue;
+
+        // 6. Junk: append 0-7 fresh random bits so the next clean packet is phase-misaligned
+        if (this.input_data.junk) begin
+            offset = $urandom_range(0, 7);
+            for (int i = 0; i < offset; i++)
+                remainder.push_back($urandom_range(0, 1));
         end
     endtask
 
