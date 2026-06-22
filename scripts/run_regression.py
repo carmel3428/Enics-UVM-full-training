@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Parallel UVM Regression Runner
-- Uses qsub (fire-and-forget) + qstat job-ID tracking, exactly like rxscript.py
+- Launches xrun directly as local subprocesses (no grid required)
 - All jobs run from RUNSPACE_DIR so relative paths in list.f (../sv, ../rtl) resolve correctly
 - Each job uses -xmlibdirname ./xcelium_run_N for isolated work dirs (no lock contention)
 - SUCCESS = 'S U C C E S S' in last 200 lines of log; anything else = FAILED
@@ -21,8 +21,8 @@ import random
 # CONFIGURATION
 # ===========================================================
 NUM_RUNS     = 10        # Total regression runs
-MAX_PARALLEL = 20          # Max simultaneous grid jobs (= licenses)
-DELAY_TIME   = 10          # Seconds between qstat poll cycles
+MAX_PARALLEL = 1          # Max simultaneous local processes
+DELAY_TIME   = 3           # Seconds between process poll cycles
 
 LOGDIR      = "logs"
 MAIN_LOG    = f"{LOGDIR}/main.log"
@@ -55,7 +55,7 @@ os.chdir(RUNSPACE_DIR)
 # GLOBALS
 # ===========================================================
 active_jobs       = []   # list of current job dicts
-submitted_job_ids = []   # every job_id submitted (for qdel on abort)
+active_processes  = []   # every Popen started (for kill on abort)
 completed_jobs    = []   # list of dicts {"run_id": X, "seed": Y, "status": Z}
 
 success_count = 0
@@ -110,12 +110,15 @@ def write_summary(label="CURRENT RUN SUMMARY"):
 
 
 def kill_all_jobs():
-    if not submitted_job_ids:
+    if not active_processes:
         return
-    print("[WARNING] Killing all submitted grid jobs ...")
-    for jid in submitted_job_ids:
-        run_cmd(f"qdel {jid} 2>/dev/null")
-        print(f"  qdel {jid}")
+    print("[WARNING] Killing all running local jobs ...")
+    for proc in active_processes:
+        try:
+            proc.terminate()
+            print(f"  killed pid={proc.pid}")
+        except Exception:
+            pass
 
 
 def abort_with_summary(reason="MANUALLY ABORTED BY USER"):
@@ -139,23 +142,20 @@ signal.signal(signal.SIGTERM, handle_exit)
 
 
 # ===========================================================
-# JOB SUBMISSION  –  qsub + qstat (same pattern as rxscript.py)
+# JOB SUBMISSION  –  local subprocess
 # ===========================================================
-def job_finished(job_id):
-    """Return True when qstat no longer knows this job ID."""
-    out = run_cmd(f"qstat -j {job_id} 2>&1")
-    return "Following jobs do not exist" in out
+def job_finished(job):
+    """Return True when the local process has exited."""
+    return job["process"].poll() is not None
 
 
 def launch_job(run_id, seed):
     """
-    Submit one xrun job to the grid via qsub.
-    qsub returns immediately with 'Your job XXXXX' – track completion via qstat.
-    All jobs cd to RUNSPACE_DIR so relative paths in list.f resolve correctly.
+    Spawn xrun directly as a local subprocess.
+    stdout+stderr are captured to the run's log file.
     Each run uses its own -xmlibdirname to avoid shared xcelium.d lock contention.
     """
-    log_file    = os.path.join(os.path.abspath(LOGDIR), f"run_{run_id}.log")
-    script_path = os.path.join(os.path.abspath(LOGDIR), f".job_{run_id}.sh")
+    log_file = os.path.join(os.path.abspath(LOGDIR), f"run_{run_id}.log")
 
     raw_filelist = args.filelist if (args and args.filelist) else FILELIST
     filelist  = os.path.abspath(raw_filelist)
@@ -164,7 +164,7 @@ def launch_job(run_id, seed):
 
     xcelium_dir = f"./xcelium_run_{run_id}"   # private work dir per run
 
-    xrun_cmd = (
+    cmd = (
         f"{real_xrun} "
         f"{XRUN_FLAGS_BEFORE_F} "
         f"-f {filelist} "
@@ -175,49 +175,23 @@ def launch_job(run_id, seed):
         + (f" {extra}" if extra else "")
     )
 
-    # Self-contained shell script for qsub
-    with open(script_path, "w") as sf:
-        sf.write("#!/bin/bash\n")
-        sf.write(f"cd {RUNSPACE_DIR}\n")  # relative paths in list.f resolve from here
-        sf.write(f"{xrun_cmd}\n")
-    os.chmod(script_path, 0o755)
-
-    # Submit – output captured to log_file via -o/-e/-j y
-    qsub_cmd = (
-        f"qsub "
-        f"-pe mpi 1 "
-        f"-l mem_free=5G "
-        f"-V -cwd "
-        f"-N xrun "
-        f"-q all.q "
-        f"-o {log_file} "
-        f"-e {log_file} "
-        f"-j y "
-        f"{script_path}"
-    )
-
-    output = run_cmd(qsub_cmd)   # returns immediately
-
-    # Parse "Your job XXXXX"  (same as rxscript.py)
-    match = re.search(r"Your job\s+(\d+)", output)
-    if not match:
-        log_and_print(
-            f"  [ERROR] run={run_id}: could not parse job ID from qsub output:\n"
-            f"  {output.strip()}"
+    with open(log_file, "w") as lf:
+        process = subprocess.Popen(
+            cmd, shell=True,
+            stdout=lf, stderr=subprocess.STDOUT,
+            cwd=RUNSPACE_DIR,
         )
-        return None
 
-    job_id = match.group(1)
-    submitted_job_ids.append(job_id)
+    active_processes.append(process)
 
     job = {
         "run_id":   run_id,
         "seed":     seed,
-        "job_id":   job_id,
+        "process":  process,
         "log_file": log_file,
     }
     active_jobs.append(job)
-    print(f"  [SUBMITTED] run={run_id:>3}  seed={seed}  job={job_id}")
+    print(f"  [LAUNCHED] run={run_id:>3}  seed={seed}  pid={process.pid}")
     return job
 
 
@@ -319,7 +293,7 @@ def main():
 
 
     log_and_print("=" * 60)
-    log_and_print(f"Parallel UVM Regression  –  {NUM_RUNS} runs  –  {MAX_PARALLEL} parallel  (qsub)")
+    log_and_print(f"Parallel UVM Regression  –  {NUM_RUNS} runs  –  {MAX_PARALLEL} parallel  (local)")
     log_and_print("=" * 60)
 
     # ── Assign random seeds ─────────────────────────────────
@@ -335,17 +309,17 @@ def main():
         launch_job(next_run_id, run_seeds[next_run_id])
         next_run_id += 1
 
-    log_and_print(f"\nMonitoring {len(active_jobs)} active jobs via qstat ...\n")
+    log_and_print(f"\nMonitoring {len(active_jobs)} active jobs ...\n")
 
     # ── Sliding-window poll loop ────────────────────────────
     while active_jobs:
         for job in active_jobs[:]:            # iterate a snapshot
-            if not job_finished(job["job_id"]):
-                continue                      # still on the grid
+            if not job_finished(job):
+                continue                      # still running
 
             run_id   = job["run_id"]
             seed     = job["seed"]
-            job_id   = job["job_id"]
+            pid      = job["process"].pid
             log_file = job["log_file"]
 
             status, content = analyze_log(log_file)
@@ -373,7 +347,7 @@ def main():
                 failed_runs.append((run_id, seed, content))
 
             log_and_print(
-                f"  [DONE] run={run_id:>3}  seed={seed}  job={job_id}"
+                f"  [DONE] run={run_id:>3}  seed={seed}  pid={pid}"
                 f"  --> {result_str}"
                 f"  (ok={success_count} fail={failed_count} err={error_count})"
             )
@@ -444,7 +418,7 @@ def main():
 # ===========================================================
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Parallel UVM regression runner – qsub, up to 20 licenses"
+        description="Parallel UVM regression runner – local subprocesses"
     )
     parser.add_argument("--xrun-flags", "-x", type=str, default="",
                         help="Extra xrun flags for every run (e.g. '+define+DEBUG')")

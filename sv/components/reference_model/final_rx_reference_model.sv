@@ -492,13 +492,25 @@ class rx_reference_model extends uvm_component;
                             bit [31:0] corrected_len = check_and_correct_errors_len(this.current_word, num_errors);
                             
                             if (num_errors > 1) begin
-                                `uvm_fatal(get_type_name(), "Lock lost due to >1 errors in length+crc")
-                                
-                                // Drop lock entirely (unreachable after fatal, but kept for completeness)
+                                begin
+                                    rx_coverage_item transition_item = new("transition_item");
+                                    transition_item.is_state_transition       = 1;
+                                    transition_item.consecutive_packets_dropped = this.consecutive_valid_packet_counter;
+                                    transition_item.num_errors_length_crc     = num_errors;
+                                    this.coverage_export.write(transition_item);
+                                end
                                 this.current_lock_state = NOT_LOCKED;
                                 this.consecutive_valid_packet_counter = 0;
-                                //this.bytes_accumulated = 0;
-                                //this.window_frame = '0;
+
+                                if (is_there_a_valid_phase(this.locked_phase)) begin
+                                    bit [rx_verification_pack::SLIDING_WINDOW_WIDTH-1:0] sliding_window;
+                                    this.current_lock_state   = MAYBE_LOCKED;
+                                    this.current_packet_state = PACKET_CONTROL;
+                                    this.current_packet_state_byte_counter   = 0;
+                                    this.consecutive_valid_packet_counter = 1;
+                                    sliding_window = this.window_frame[rx_verification_pack::FRAME_WIDTH-1-this.locked_phase -: rx_verification_pack::SLIDING_WINDOW_WIDTH];
+                                    this.expected_msg_length = int'(sliding_window[rx_verification_pack::SLIDING_WINDOW_WIDTH-1 -: rx_verification_pack::LENGTH_DATA_WIDTH]);
+                                end
                             end else begin
                                 // 0 or 1 error (corrected)
                                 this.expected_msg_length = corrected_len[31:16];
